@@ -929,6 +929,14 @@ unsaved buffer) relative to the root.
   skipped.
 - `unused-private-function` (W9 change): in a project, a private function
   named by any scene connection counts as used (matched by name).
+  It also counts references through other objects in other project scripts,
+  including excluded addons: member calls and bound method references,
+  literal String/StringName names passed to `call`, `call_deferred`, `callv`
+  or `has_method`, and `Callable(object, name)`. `self`/`super` references,
+  arbitrary strings, comments and declarations do not exempt unrelated
+  methods. External uses are conservatively matched by name without receiver
+  type inference. The declaring file's stale on-disk references are ignored
+  when linting its live buffer. Computed method names still need an ignore.
 - `missing-resource-path` (Error): a plain string literal passed first to
   `load()`, `preload()`, `ResourceLoader.load()` or
   `ResourceLoader.load_threaded_request()` names a missing file

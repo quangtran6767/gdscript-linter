@@ -456,9 +456,19 @@ func f():
 
 **warning** · fix: suggestion only (never applied automatically)
 
-Private functions are referenced, override a parent script method or are Godot virtual callbacks.
+Private functions are referenced locally or by project callbacks, override a parent script method or are Godot virtual callbacks.
 
-A private helper with no local references may be dead code. Project script overrides and scene callbacks count as used, including bases in excluded folders. Check other external callbacks before removing it.
+A private helper with no references may be dead code. Project script overrides, scene callbacks and references through other objects count as used, including scripts in excluded folders. External references are conservatively matched by method name; computed callback names still need a reasoned ignore.
+
+For example, an addon calling `target._rollback_tick(...)` or checking
+`target.has_method(&"_rollback_tick")` makes a project's `_rollback_tick`
+callback count as used. Bound method references (`target._callback`), literal
+names passed to `call`, `call_deferred`, `callv` or `has_method`, and
+`Callable(target, "_callback")` also count. References on `self` or `super`
+belong to that script and do not exempt unrelated same-named methods.
+Arbitrary strings, comments and declarations are not callback uses. This is
+conservative name matching, without inferring which object receives a dynamic
+call, so an external reference can exempt multiple same-named methods.
 
 Bad:
 

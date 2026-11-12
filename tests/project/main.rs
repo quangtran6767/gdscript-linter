@@ -397,6 +397,98 @@ fn private_method_overrides_are_used_across_script_inheritance() {
 }
 
 #[test]
+fn external_callback_references_in_excluded_addons_count_as_uses() {
+    let project = TempProject::new("config_version=5\n");
+    project.write("gdguard.toml", "[lint]\nexclude = ['addons/**']\n");
+    let path = project.write(
+        "player.gd",
+        "extends CharacterBody3D\nfunc _rollback_tick() -> void:\n\tpass\nfunc _dead() -> void:\n\tpass\n",
+    );
+    for usage in [
+        "target._rollback_tick()",
+        "target.child._rollback_tick()",
+        "self.target._rollback_tick()",
+        "target._rollback_tick.call()",
+        "target.call('_rollback_tick')",
+        "target.call_deferred(\"_rollback_tick\")",
+        "target.callv(&'_rollback_tick', [])",
+        "target.has_method(&\"_rollback_tick\")",
+        "Callable(target, '_rollback_tick')",
+    ] {
+        project.write(
+            "addons/rollback/driver.gd",
+            &format!("extends Node\nfunc simulate(target: Object) -> void:\n\t{usage}\n"),
+        );
+        assert_eq!(
+            project.rules("player.gd", "unused-private-function"),
+            vec!["_dead"],
+            "{usage}"
+        );
+        // New unsaved declarations also use the shared project references.
+        let source = "extends Node\nfunc _rollback_tick() -> void:\n\tpass\n";
+        assert!(
+            !gdguard::linter::api::lint_source(&path, source, &Default::default())
+                .unwrap()
+                .diagnostics
+                .iter()
+                .any(|issue| issue.check_id() == "unused-private-function"),
+            "{usage}"
+        );
+    }
+}
+
+#[test]
+fn unrelated_names_and_self_calls_do_not_exempt_external_callbacks() {
+    let project = TempProject::new("config_version=5\n");
+    project.write(
+        "player.gd",
+        "extends Node\nfunc _callback() -> void:\n\tpass\n",
+    );
+    for usage in [
+        "# target._callback()\n\tpass",
+        "print('_callback')",
+        "target.get('_callback')",
+        "target.set('_callback', 1)",
+        "target.call(method_name)",
+        "target.has_method(method_name)",
+        "self._callback()",
+        "super._callback()",
+        "self.call('_callback')",
+        "self.has_method('_callback')",
+        "Callable(self, '_callback')",
+        "_callback()",
+    ] {
+        project.write(
+            "other.gd",
+            &format!("extends Node\nfunc _callback() -> void:\n\tpass\nfunc use(target, method_name):\n\t{usage}\n"),
+        );
+        assert_eq!(
+            project.rules("player.gd", "unused-private-function"),
+            vec!["_callback"],
+            "{usage}"
+        );
+    }
+}
+
+#[test]
+fn stale_on_disk_callback_references_do_not_hide_live_unused_methods() {
+    let project = TempProject::new("config_version=5\n");
+    let path = project.write(
+        "player.gd",
+        "extends Node\nfunc _ready() -> void:\n\ttarget._callback()\nfunc _callback() -> void:\n\tpass\n",
+    );
+    let source = "extends Node\nfunc _callback() -> void:\n\tpass\n";
+    let diagnostics = gdguard::linter::api::lint_source(&path, source, &Default::default())
+        .unwrap()
+        .diagnostics;
+    assert!(
+        diagnostics
+            .iter()
+            .any(|issue| issue.check_id() == "unused-private-function")
+    );
+}
+
+#[test]
 fn private_method_overrides_use_the_live_buffers_own_class() {
     let project = TempProject::new("config_version=5\n");
     project.write(

@@ -44,6 +44,9 @@ impl SemanticRule {
         if context.tree.root_node().has_error() {
             return;
         }
+        let project_path = context.project.and_then(|project| {
+            super::resource_paths::project_relative(context.path, &project.root)
+        });
         for symbol in model.symbols() {
             let scope = &model.scopes()[symbol.scope.0 as usize];
             let local = !matches!(scope.kind, ScopeKind::Class | ScopeKind::InnerClass);
@@ -80,6 +83,12 @@ impl SemanticRule {
                         && !context.source.contains(&format!("'{}'", symbol.name))
                         && !analysis.is_some_and(|analysis| {
                             analysis.connected_methods.contains(&symbol.name)
+                                || analysis
+                                    .method_users
+                                    .get(&symbol.name)
+                                    .is_some_and(|paths| {
+                                        paths.iter().any(|path| Some(path) != project_path.as_ref())
+                                    })
                         })
                         && !overrides_script_method(context, symbol)
                 }

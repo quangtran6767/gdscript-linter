@@ -28,7 +28,8 @@ use crate::linter::diagnostic::{Diagnostic, Edit, Fix, FixSafety, Severity, Span
 // Inference-enabled typing no longer requires explicit loop-variable types.
 // Callback exemptions, UID autoload resolution and declaration spacing changed.
 // Private methods overriding project script methods now count as used.
-pub const CACHE_VERSION: u32 = 11;
+// External method calls and literal callback references now count as used.
+pub const CACHE_VERSION: u32 = 12;
 
 /// The cache file, relative to the folder of `gdguard.toml`.
 pub const CACHE_PATH: &str = ".gdguard/cache/lint.json";

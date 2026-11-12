@@ -26,6 +26,10 @@ pub struct ProjectAnalysis {
     pub dynamic_signal_usage: bool,
     /// Method names used by scene connections anywhere in the project.
     pub connected_methods: HashSet<String>,
+    /// Private method names referenced through other objects, with the
+    /// project-relative scripts containing those references. Matched by name
+    /// because dynamic callback receivers may only be typed as Object/Node.
+    pub method_users: HashMap<String, HashSet<PathBuf>>,
     /// Every scene connection, in scene path order.
     pub scene_connections: Vec<SceneConnection>,
     /// `uid://...` to `res://...`, from `.uid` files, `.import` files and the
@@ -122,6 +126,7 @@ impl ProjectAnalysis {
                 .parse(&source, None)
                 .ok_or("failed to parse signal usage")?;
             analysis.collect_tree(&tree, &source);
+            collect_method_users(&tree, &source, &script.path, &mut analysis.method_users);
         }
         let files = project_files(&index.root)?;
         analysis.uid_paths = collect_uid_paths(&index.root, &files)?;
@@ -244,6 +249,106 @@ impl ProjectAnalysis {
                 target_script,
             });
         }
+    }
+}
+
+fn collect_method_users(
+    tree: &tree_sitter::Tree,
+    source: &str,
+    path: &Path,
+    users: &mut HashMap<String, HashSet<PathBuf>>,
+) {
+    let mut cursor = tree.walk();
+    loop {
+        let node = cursor.node();
+        if node.kind() == "attribute" {
+            for index in 1..node.named_child_count() {
+                let Some(member) = node.named_child(index as u32) else {
+                    continue;
+                };
+                let Some(receiver) = node.named_child(index as u32 - 1) else {
+                    continue;
+                };
+                // self/super uses belong to that script's own implementation,
+                // not to unrelated scripts declaring a same-named callback.
+                if matches!(&source[receiver.byte_range()], "self" | "super") {
+                    continue;
+                }
+                let name = match member.kind() {
+                    "identifier" => Some(member),
+                    "attribute_call" => member.named_child(0),
+                    _ => None,
+                };
+                if let Some(name) = name {
+                    let name = &source[name.byte_range()];
+                    if name.starts_with('_') {
+                        users
+                            .entry(name.to_string())
+                            .or_default()
+                            .insert(path.to_path_buf());
+                    }
+                    if matches!(name, "call" | "call_deferred" | "callv" | "has_method") {
+                        if let Some(argument) = member
+                            .child_by_field_name("arguments")
+                            .and_then(|arguments| arguments.named_child(0))
+                        {
+                            record_method_literal(argument, source, path, users);
+                        }
+                    }
+                }
+            }
+        } else if node.kind() == "call"
+            && node
+                .named_child(0)
+                .is_some_and(|name| &source[name.byte_range()] == "Callable")
+        {
+            if let Some(arguments) = node.child_by_field_name("arguments") {
+                if let (Some(receiver), Some(method)) =
+                    (arguments.named_child(0), arguments.named_child(1))
+                {
+                    if !matches!(&source[receiver.byte_range()], "self" | "super") {
+                        record_method_literal(method, source, path, users);
+                    }
+                }
+            }
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        loop {
+            if cursor.goto_next_sibling() {
+                break;
+            }
+            if !cursor.goto_parent() {
+                return;
+            }
+        }
+    }
+}
+
+fn record_method_literal(
+    node: tree_sitter::Node,
+    source: &str,
+    path: &Path,
+    users: &mut HashMap<String, HashSet<PathBuf>>,
+) {
+    if !matches!(node.kind(), "string" | "string_name") {
+        return;
+    }
+    let name = source[node.byte_range()]
+        .trim_start_matches('&')
+        .trim_matches(['\'', '"']);
+    // Only literal identifiers count; arbitrary text and computed names are
+    // not evidence that every private method might be a callback.
+    if name.starts_with('_')
+        && name
+            .chars()
+            .all(|character| character == '_' || character.is_alphanumeric())
+    {
+        users
+            .entry(name.to_string())
+            .or_default()
+            .insert(path.to_path_buf());
     }
 }
 

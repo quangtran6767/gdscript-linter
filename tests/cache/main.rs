@@ -157,6 +157,48 @@ fn private_overrides_resolve_excluded_addons_and_invalidate_stale_warnings() {
 }
 
 #[test]
+fn external_callbacks_invalidate_cached_warnings_when_excluded_callers_change() {
+    let project = TempProject::new();
+    project.write("project.godot", "config_version=5\n");
+    project.write("gdguard.toml", "[lint]\nexclude = ['addons/**']\n");
+    project.write(
+        "player.gd",
+        "extends Node\nfunc _rollback_tick() -> void:\n\tpass\nfunc _dead() -> void:\n\tpass\n",
+    );
+    let before = project.lint(&["player.gd"]);
+    assert!(
+        before.contains("Private function '_rollback_tick'"),
+        "{before}"
+    );
+    let old: serde_json::Value = serde_json::from_str(&project.read(CACHE)).unwrap();
+    let old_diagnostics =
+        old["files"].as_object().unwrap().values().next().unwrap()["diagnostics"].clone();
+    project.write(
+        "addons/driver.gd",
+        "extends Node\nfunc simulate(target: Object) -> void:\n\ttarget._rollback_tick()\n",
+    );
+    let after = project.lint(&["player.gd"]);
+    assert!(
+        !after.contains("Private function '_rollback_tick'"),
+        "{after}"
+    );
+    assert!(after.contains("Private function '_dead'"), "{after}");
+    assert_eq!(project.lint(&["player.gd"]), after);
+    assert_eq!(project.lint(&["--no-cache", "player.gd"]), after);
+
+    let mut cached: serde_json::Value = serde_json::from_str(&project.read(CACHE)).unwrap();
+    cached["version"] = 11.into();
+    for entry in cached["files"].as_object_mut().unwrap().values_mut() {
+        entry["diagnostics"] = old_diagnostics.clone();
+    }
+    project.write(CACHE, &serde_json::to_string(&cached).unwrap());
+    assert_eq!(project.lint(&["player.gd"]), after);
+
+    std::fs::remove_file(project.root.join("addons/driver.gd")).unwrap();
+    assert_eq!(project.lint(&["player.gd"]), before);
+}
+
+#[test]
 fn w9_cache_does_not_hide_the_new_default_declaration_order_rule() {
     let project = TempProject::new();
     project.write("gdguard.toml", "");

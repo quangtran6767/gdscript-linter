@@ -4,6 +4,10 @@ This file documents the changes made to the formatter with each release.
 
 ## Unreleased
 
+### Fixed
+
+- Recognize external private callback references across project scripts, including excluded addons, so netfox's `_rollback_tick` callbacks no longer need an `unused-code` ignore. Member references, literal reflective calls and `Callable` targets count as uses; ordinary unused helpers still warn. Invalidate older cached results.
+
 ## Release 0.28.1 (2026-11-12)
 
 ### Fixed
