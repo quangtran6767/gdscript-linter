@@ -6,6 +6,11 @@ This file documents the changes made to the formatter with each release.
 
 ### Fixed
 
+- Recognize Godot's `_notification` callback in `unused-code` (#9).
+- Accept container annotations that match known Godot API results, including ray hits, shape hits and parsed JSON (#10).
+- Keep the blank line that separates class documentation from the first member when reordering declarations (#11).
+- Allow private member access through another instance explicitly typed as the enclosing class, including static factories and equality methods (#7).
+- Count `set = _setter` and `get = _getter` property clauses as function references so `unused-code` no longer suggests removing their accessors (#8). Invalidate older cached findings for both fixes.
 - Recognize external private callback references across project scripts, including excluded addons, so netfox's `_rollback_tick` callbacks no longer need an `unused-code` ignore. Member references, literal reflective calls and `Callable` targets count as uses; ordinary unused helpers still warn. Invalidate older cached results.
 
 ## Release 0.28.1 (2026-11-12)

@@ -203,7 +203,9 @@ fn reorder_source_slices(
             let blank_lines = if is_region_end || previous_was_region_start {
                 0
             } else if matches!(current, Method | InnerClass) {
-                config.blank_lines_around_definitions
+                config
+                    .blank_lines_around_definitions
+                    .max(u16::from(previous == ClassDocstring))
             } else if matches!(previous, Method | InnerClass) {
                 2
             } else if previous == current {
@@ -218,7 +220,7 @@ fn reorder_source_slices(
                 current,
                 ClassAnnotation | ClassName | Extends | ClassDocstring
             ) {
-                0
+                u16::from(current == ClassDocstring && item.has_blank_line_before)
             } else {
                 1
             };

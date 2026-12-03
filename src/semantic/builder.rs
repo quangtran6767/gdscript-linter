@@ -299,6 +299,12 @@ impl<'a> Builder<'a> {
                     self.children(body, inner);
                 }
             }
+            // Named accessor assignments are leaf nodes, not identifiers.
+            // They bind functions in the property's class, just like a bound
+            // method reference, without creating an accessor function scope.
+            "getter" | "setter" => {
+                self.reference(node, scope, ReferenceKind::Read, true, false);
+            }
             "class_definition" => {
                 if let Some(name) = node.child_by_field_name("name") {
                     self.declare(node, name, SymbolKind::InnerClass, scope);

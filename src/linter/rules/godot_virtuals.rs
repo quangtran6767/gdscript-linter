@@ -1,5 +1,6 @@
 //! Virtual callback exemptions from gdextension-api 0.5.1 (Godot 4.2–4.7),
-//! plus GDScript's language-level `_static_init` callback.
+//! plus `_static_init` and `_notification`, which are dispatched directly
+//! through the script instance and omitted from the extension API.
 pub const VIRTUAL_METHODS: &[&str] = &[
     "_accessibility_get_contextual_info",
     "_activate_feed",
@@ -786,6 +787,7 @@ pub const VIRTUAL_METHODS: &[&str] = &[
     "_mouse_shape_enter",
     "_mouse_shape_exit",
     "_name_to_tag",
+    "_notification",
     "_object_configuration_add",
     "_object_configuration_remove",
     "_on_before_instance_created",

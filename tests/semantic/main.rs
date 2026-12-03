@@ -193,3 +193,100 @@ fn static_initializer_is_an_engine_callback() {
     assert_eq!(unused.len(), 1);
     assert!(unused[0].message.contains("_unused_helper"));
 }
+
+#[test]
+fn notification_is_an_engine_callback() {
+    use gdguard::linter::api::{Config, lint_source};
+    for base in ["Node", "CompositorEffect"] {
+        let source = format!(
+            "extends {base}\n\n\nfunc _notification(what: int) -> void:\n\tprint(what)\n\n\nfunc _unused_helper() -> void:\n\tpass\n"
+        );
+        let diagnostics = lint_source(Path::new("notification.gd"), &source, &Config::default())
+            .unwrap()
+            .diagnostics;
+        let unused: Vec<_> = diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.check_id() == "unused-private-function")
+            .collect();
+        assert_eq!(unused.len(), 1, "{base}: {unused:?}");
+        assert!(unused[0].message.contains("_unused_helper"));
+    }
+}
+
+#[test]
+fn property_accessor_assignments_reference_their_functions() {
+    use gdguard::linter::api::{Config, lint_source};
+    for clause in [
+        "set = _set_value",
+        "get = _get_value",
+        "set = _set_value, get = _get_value",
+        "get = _get_value, set = _set_value",
+        "\n\tset = _set_value, get = _get_value",
+        "\n\tget = _get_value, set = _set_value",
+    ] {
+        let source = format!(
+            "extends Node\nvar value: int = 0: {clause}\nfunc _set_value(next: int) -> void:\n\tvalue = next\nfunc _get_value() -> int:\n\treturn value\nfunc _unused() -> void:\n\tpass\n"
+        );
+        let semantic = model(&source);
+        for symbol in semantic.symbols() {
+            if ["_set_value", "_get_value"].contains(&symbol.name.as_str()) {
+                let references = semantic.references_to(symbol.id);
+                if clause.contains(&symbol.name) {
+                    assert_eq!(references.len(), 1, "{clause}: {symbol:?}");
+                    assert_eq!(references[0].kind, ReferenceKind::Read);
+                    assert_eq!(
+                        &source[references[0].span.start_byte..references[0].span.end_byte],
+                        symbol.name
+                    );
+                } else {
+                    assert!(references.is_empty());
+                }
+            }
+        }
+        let diagnostics = lint_source(Path::new("lamp.gd"), &source, &Config::default())
+            .unwrap()
+            .diagnostics;
+        assert!(diagnostics.iter().all(|issue| issue.rule != "parse-error"));
+        let mut expected_unused = 0;
+        for name in ["_set_value", "_get_value", "_unused"] {
+            if !clause.contains(name) {
+                expected_unused += 1;
+            }
+        }
+        let unused: Vec<_> = diagnostics
+            .iter()
+            .filter(|issue| issue.check_id() == "unused-private-function")
+            .collect();
+        assert_eq!(unused.len(), expected_unused, "{clause}: {unused:#?}");
+        for issue in unused {
+            assert!(
+                !clause.contains(&source[issue.span.start_byte..issue.span.end_byte]),
+                "{issue:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn property_accessor_references_resolve_in_their_own_class() {
+    use gdguard::linter::api::{Config, lint_source};
+    let source = "func _set_value(next: int) -> void:\n\tprint(next)\nclass Lamp:\n\tvar value: int = 0: set = _set_value\n\tfunc _set_value(next: int) -> void:\n\t\tvalue = next\n";
+    let semantic = model(source);
+    let setters: Vec<_> = semantic
+        .symbols()
+        .iter()
+        .filter(|symbol| symbol.name == "_set_value")
+        .collect();
+    assert_eq!(setters.len(), 2);
+    assert!(semantic.references_to(setters[0].id).is_empty());
+    assert_eq!(semantic.references_to(setters[1].id).len(), 1);
+    let diagnostics = lint_source(Path::new("lamp.gd"), source, &Config::default())
+        .unwrap()
+        .diagnostics;
+    let unused: Vec<_> = diagnostics
+        .iter()
+        .filter(|issue| issue.check_id() == "unused-private-function")
+        .collect();
+    assert_eq!(unused.len(), 1);
+    assert_eq!(unused[0].span, setters[0].name_span);
+}

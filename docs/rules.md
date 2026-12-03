@@ -91,6 +91,8 @@ type-annotations = { level = "warning", allow_inferred = true }
 
 This option permits inference syntax; it does not verify that Godot can infer a useful type. Untyped `var x = 1` still reports. Functions and lambdas still need return types. With this option, loop variables may use implicit typing; with it off, loops require element annotations. Empty signals need no parameter annotations. Getter/setter types come from their property. `Variant` is an intentional escape hatch, and packed arrays already specify their element type. No fixes are offered.
 
+When an initializer calls a recognized Godot API, the rule accepts the API's container type as written. For example, `intersect_ray()` returns `Dictionary`, `intersect_shape()` returns `Array[Dictionary]`, and `JSON.parse_string()` can produce untyped arrays and dictionaries. Receivers can be explicitly typed bindings, native bases, engine classes or singletons.
+
 ## Syntax and Godot 4 compatibility
 
 Code that Godot 4 can't load.
@@ -337,7 +339,11 @@ func f():
 
 Members starting with `_` are not used from outside their class.
 
-A leading underscore marks a member as private. Using it from another object couples the two classes to internals that may change.
+A leading underscore marks a member as private. Using it from another class couples the two classes to internals that may change. Access through another instance explicitly typed as the enclosing class is allowed, including static factories and equality methods. Inner classes have separate identities; self and super remain allowed.
+
+The receiver's declared type must resolve to the enclosing class in this file
+(including qualified inner-class types such as `Counter.Item`). Untyped and
+inferred receivers keep the existing check; this rule does not infer types.
 
 Bad:
 
@@ -456,9 +462,9 @@ func f():
 
 **warning** · fix: suggestion only (never applied automatically)
 
-Private functions are referenced locally or by project callbacks, override a parent script method or are Godot virtual callbacks.
+Private functions are referenced locally or by project callbacks, override a parent script method or are Godot virtual callbacks such as `_notification`.
 
-A private helper with no references may be dead code. Project script overrides, scene callbacks and references through other objects count as used, including scripts in excluded folders. External references are conservatively matched by method name; computed callback names still need a reasoned ignore.
+A private helper with no references may be dead code. Property assignments such as set = _setter and get = _getter count as local references. Project script overrides, scene callbacks and references through other objects count as used, including scripts in excluded folders. External references are conservatively matched by method name; computed callback names still need a reasoned ignore.
 
 For example, an addon calling `target._rollback_tick(...)` or checking
 `target.has_method(&"_rollback_tick")` makes a project's `_rollback_tick`
@@ -747,7 +753,8 @@ The fix keeps attached comments and annotations together and splits inline
 `class_name X extends Y`. For formatted files it matches
 `gdguard --reorder-code`; for unformatted files it moves original source
 slices, preserving declaration bodies, file prefix and suffix, and trailing
-comments. Moved items get one blank line between them, two before and after
+comments. Both paths keep class documentation separated from the first member
+by a blank line. Moved items get one blank line between them, two before and after
 functions and inner classes. Files with `# fmt: off` regions or top-level
 `@warning_ignore_start`/`@warning_ignore_restore` annotations are reported
 without a fix; files with parse errors are skipped.

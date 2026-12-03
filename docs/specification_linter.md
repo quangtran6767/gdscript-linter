@@ -487,6 +487,8 @@ settings, use `format_gdscript` with `reorder_code` so the result matches
 plan item, including its attached comments/annotations and split inline
 extends, without reformatting declaration bodies. Preserve text before the
 first item and after the last, including standalone trailing comments.
+Keep class documentation blocks separate from the first member in both
+reorder paths, including blocks that follow a blank line after the header.
 Use one blank line between items, two before/after functions and inner
 classes; preserve CRLF separators when present. The source-slice result must
 parse and re-lint without declaration-order, retaining every declaration.
@@ -617,6 +619,11 @@ Cache version 9 invalidates older diagnostics, including cached explicit-loop wa
 annotations on function/lambda returns, function/lambda parameters, variables,
 constants, for-loop variables, signal parameters and Array/Dictionary type
 arguments. Property getter/setter signatures inherit the property's type.
+Initializers with recognized Godot API calls may use the engine's collection
+type verbatim, including bare `Array`, bare `Dictionary` and
+`Array[Dictionary]`. Match the method to its engine receiver using lexical
+bindings and native inheritance. The bundled signature table comes from
+the Godot 4.7.2 GDExtension API. JSON decoding also permits bare containers.
 `Variant` is accepted explicitly for dynamic values. Packed array types
 already specify their element type. `allow_inferred` is the only option,
 a boolean defaulting to false; true accepts `:=` declarations/default
@@ -792,6 +799,9 @@ Locals are visible after their initializer. Inner classes cannot capture
 outer instance members, lambdas capture enclosing scopes, and self.x
 resolves to the nearest class member. Compound assignments produce read
 and write uses. Named enum members resolve through their enum qualifier.
+Named property accessor assignments (`set = _setter`, `get = _getter`)
+produce Read references to the function in the property's class, including
+forward declarations. They do not introduce a new function scope.
 Scope queries use a binary search over disjoint scope-boundary intervals.
 The pipeline builds one model when custom providers or enabled semantic
 built-ins need it. W6 supplies the read-only project index in FileContext.
@@ -811,6 +821,14 @@ calls; an otherwise-empty body receives pass. Private helper removal is a
 Suggestion and exempts known Godot virtuals and string references. Signal
 string emit/connect calls, including self calls, count as local use.
 Semantic built-ins do not report on a malformed tree.
+
+`private-access` uses resolved receiver references to allow access to another
+instance explicitly typed as the enclosing class. Local and qualified
+inner-class types resolve by class scope identity; access across distinct
+classes still reports even if their names match. `self` and `super` remain
+allowed. Untyped and inferred receivers retain the syntax-based check; no
+general type inference or cross-file type resolution is added. Cache version
+13 invalidates earlier private-access and unused-accessor false positives.
 
 ## Project index (`src/project/`)
 
@@ -856,7 +874,9 @@ out of `class_names` (lookups through it return Unknown), and the
 Missing bases, cycles and explicit engine bases return Unknown. A terminal
 project script can return No; implicit Object/RefCounted members and dynamic
 _get/_set hooks stay Unknown to avoid false missing-member reports. Engine
-member/virtual exemptions come from the installed gdextension-api data.
+member/virtual exemptions come from the gdextension-api data. The
+`_notification` and `_static_init` callbacks are dispatched directly through
+script instances.
 
 - The index is cached in `.gdguard/cache/index.json`, keyed by each file's
   content hash; only changed files are re-summarized. Malformed/unwritable

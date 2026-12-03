@@ -279,12 +279,15 @@ pub fn build_reorder_plan<'a>(
         last_header_group_index = item.group_index;
         item_index += 1;
     }
-    if let Some(header_child_index) = last_header_child_index {
-        let header_child = gdscript_source_node
-            .child(header_child_index)
-            .expect("child index came from this parent");
-        let mut previous_end_row = header_child.end_position().row;
-        let mut scan_index = header_child_index + 1;
+    let header = last_header_child_index.and_then(|index| gdscript_source_node.child(index));
+    let docstring_start = last_header_child_index.map_or(0, |index| index + 1);
+    let mut docstring_has_blank_before = false;
+    if let Some(first_comment) = gdscript_source_node.child(docstring_start) {
+        docstring_has_blank_before = header.is_some_and(|header| {
+            first_comment.start_position().row > header.end_position().row + 1
+        });
+        let mut previous_end_row = first_comment.start_position().row;
+        let mut scan_index = docstring_start;
         while scan_index < child_count {
             let Some(child) = gdscript_source_node.child(scan_index) else {
                 scan_index += 1;
@@ -294,18 +297,26 @@ pub fn build_reorder_plan<'a>(
                 || !get_node_text(child, source_code)
                     .trim_start()
                     .starts_with("##")
+                || header
+                    .is_some_and(|header| header.end_position().row == child.start_position().row)
             {
                 break;
             }
-            // As soon as we found multiple consecutive newlines, it means the
-            // next docstring belong to the first declaration in the script so
-            // we stop collecting the class-level docstring.
-            if child.start_position().row != previous_end_row + 1 {
+            if scan_index > docstring_start && child.start_position().row != previous_end_row + 1 {
                 break;
             }
             docstring_indices.push(scan_index);
             previous_end_row = child.end_position().row;
             scan_index += 1;
+        }
+        // With no adjacent header, only a detached block can be class docs.
+        // A block immediately above the first member belongs to that member.
+        if header.is_none() || docstring_has_blank_before {
+            if let Some(next) = gdscript_source_node.child(scan_index) {
+                if next.start_position().row <= previous_end_row + 1 {
+                    docstring_indices.clear();
+                }
+            }
         }
     }
 
@@ -319,6 +330,7 @@ pub fn build_reorder_plan<'a>(
         // The docstring sits directly after the class header in the source,
         // so it belongs to the header's group.
         items.push(ReorderItem {
+            has_blank_line_before: docstring_has_blank_before,
             child_indices_attached_before_declaration: docstring_indices,
             ..ReorderItem::new(
                 docstring_child_index,

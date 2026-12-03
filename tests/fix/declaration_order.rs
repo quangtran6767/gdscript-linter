@@ -132,6 +132,36 @@ fn declaration_order_keeps_regions_comments_annotations_and_bodies() {
 }
 
 #[test]
+fn declaration_order_preserves_class_and_member_doc_comment_boundaries() {
+    let project = TempProject::new();
+    for (enum_declaration, use_raw_fix) in [("enum Kind { A, B }", false), ("enum Kind{A,B}", true)]
+    {
+        let source = format!(
+            "class_name MinThing\nextends Node\n\n## Class docs.\n## More class docs.\n\n## Enum docs.\n{enum_declaration}\n\n\nfunc _private() -> void:\n\tpass\n\n\nfunc public() -> void:\n\t_private()\n"
+        );
+        let source = if use_raw_fix {
+            source
+        } else {
+            formatted(&source)
+        };
+        let result = fix(&project, &source, false);
+        assert_eq!(result.applied, 1, "{source}");
+        assert!(
+            result
+                .output
+                .contains("\n\n## Class docs.\n## More class docs.\n\n## Enum docs.\nenum Kind"),
+            "{}",
+            result.output
+        );
+        assert!(
+            result.output.find("func public").unwrap()
+                < result.output.find("func _private").unwrap()
+        );
+        assert_eq!(fix(&project, &result.output, false).applied, 0);
+    }
+}
+
+#[test]
 fn declaration_order_fmt_off_reports_without_fix_including_nested_marker() {
     let project = TempProject::new();
     for source in [

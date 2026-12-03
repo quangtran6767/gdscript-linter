@@ -175,7 +175,7 @@
                 "text": "Members starting with `_` are not used from outside their class."
               },
               "fullDescription": {
-                "text": "A leading underscore marks a member as private. Using it from another object couples the two classes to internals that may change."
+                "text": "A leading underscore marks a member as private. Using it from another class couples the two classes to internals that may change. Access through another instance explicitly typed as the enclosing class is allowed, including static factories and equality methods. Inner classes have separate identities; self and super remain allowed."
               },
               "defaultConfiguration": {
                 "level": "error"
@@ -223,7 +223,7 @@
                 "text": "Functions, parameters, variables, constants, signals and containers declare types."
               },
               "fullDescription": {
-                "text": "Explicit types document contracts and let Godot check them. Includes function and lambda return types (including void), parameters, variables, constants, for-loop variables, signal parameters and Array/Dictionary arguments. Property accessors inherit their property's type. Explicit Variant is allowed for intentional dynamic values. With allow_inferred = true, := declarations/default parameters and implicit loop-variable types are accepted without proving their inferred type. Types are never guessed or inserted automatically."
+                "text": "Explicit types document contracts and let Godot check them. Includes function and lambda return types (including void), parameters, variables, constants, for-loop variables, signal parameters and Array/Dictionary arguments. Property accessors inherit their property's type. Known Godot API initializers may use the container type returned by the engine, including untyped containers. Explicit Variant is allowed for intentional dynamic values. With allow_inferred = true, := declarations/default parameters and implicit loop-variable types are accepted without proving their inferred type. Types are never guessed or inserted automatically."
               },
               "defaultConfiguration": {
                 "level": "warning"

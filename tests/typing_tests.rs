@@ -83,6 +83,65 @@ fn requires_container_arguments_at_all_annotation_positions() {
 }
 
 #[test]
+fn accepts_the_collection_types_returned_by_godot_apis() {
+    let source = r#"class_name RayProbe
+extends Node3D
+
+
+func probe(query: PhysicsRayQueryParameters3D, shape: PhysicsShapeQueryParameters3D, mesh: ArrayMesh) -> bool:
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var hit: Dictionary = space.intersect_ray(query)
+	var rest: Dictionary = (space.get_rest_info(shape))
+	var hits: Array[Dictionary] = space.intersect_shape(shape)
+	var timestamp: Dictionary = Time.get_datetime_dict_from_system()
+	var data: Dictionary = JSON.parse_string("{}")
+	var items: Array = JSON.parse_string("[]")
+	var indices: Array = range(3)
+	var arrays: Array = mesh.surface_get_arrays(0)
+	var node_and_resource: Array = get_node_and_resource(^"MyNode:resource")
+	var methods: Array[Dictionary] = self.get_method_list()
+	return hit.is_empty()
+"#;
+    let issues = typing(source, "");
+    assert!(issues.is_empty(), "{issues:#?}");
+}
+
+#[test]
+fn keeps_container_warnings_for_unrelated_receivers_and_values() {
+    let source = r#"extends Node
+
+
+class Parser:
+	func parse_string(_input: String) -> Variant:
+		return {}
+
+
+func run(JSON: Parser, unknown: Variant, typed: Dictionary[String, int]) -> void:
+	var custom: Dictionary = JSON.parse_string("{}")
+	var unresolved: Dictionary = unknown.intersect_ray(null)
+	var literal: Dictionary = {}
+	var children: Array = get_children()
+	var keys: Array = typed.keys()
+	var unrelated: Array[Dictionary] = []
+	var wrong_kind: Array = Time.get_datetime_dict_from_system()
+"#;
+    assert_eq!(typing(source, "").len(), 7);
+}
+
+#[test]
+fn collection_exemptions_work_when_other_semantic_rules_are_disabled() {
+    let mut config = gdguard::linter::LinterConfig::default();
+    for rule in gdguard::linter::rules::ALL_RULES {
+        if rule.name != "type-annotations" {
+            config.disabled_rules.insert(rule.name.to_string());
+        }
+    }
+    let mut linter = gdguard::linter::GDScriptLinter::new(config).unwrap();
+    let source = "func probe(space: PhysicsDirectSpaceState2D, query: PhysicsRayQueryParameters2D) -> void:\n\tvar hit: Dictionary = space.intersect_ray(query)\n";
+    assert!(linter.lint(source, "probe.gd").unwrap().is_empty());
+}
+
+#[test]
 fn inference_is_an_explicit_option_and_does_not_waive_function_contracts() {
     let source =
         "const LIMIT := 10\nvar health := 100\nfunc run(value := 1) -> void:\n\tprint(value)\n";

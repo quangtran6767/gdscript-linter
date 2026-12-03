@@ -199,6 +199,51 @@ fn external_callbacks_invalidate_cached_warnings_when_excluded_callers_change() 
 }
 
 #[test]
+fn same_class_access_and_property_accessors_discard_cached_false_positives() {
+    let project = TempProject::new();
+    project.write("project.godot", "config_version=5\n");
+    project.write("gdguard.toml", "");
+    project.write(
+        "counter.gd",
+        "class_name Counter\nextends RefCounted\nvar _count: int = 0\nfunc equals(other: Counter) -> bool:\n\treturn other._count == _count\n",
+    );
+    project.write(
+        "lamp.gd",
+        "class_name Lamp\nextends Node\nvar level: int = 0: set = _set_level, get = _get_level\nfunc _set_level(value: int) -> void:\n\tlevel = value\nfunc _get_level() -> int:\n\treturn level\n",
+    );
+    let clean = project.lint(&["."]);
+    assert!(clean.is_empty(), "{clean}");
+    assert_eq!(project.lint(&["."]), clean);
+    assert_eq!(project.lint(&["--no-cache", "."]), clean);
+
+    // Emulate a previous binary's false positives, keeping the exact file,
+    // settings and project hashes so only the cache version invalidates them.
+    let mut cached: serde_json::Value = serde_json::from_str(&project.read(CACHE)).unwrap();
+    let stale_issue = serde_json::json!({
+        "rule": "private-access",
+        "check": null,
+        "severity": "error",
+        "message": "stale private access or accessor warning",
+        "help": null,
+        "start_byte": 0,
+        "end_byte": 1,
+        "fixes": []
+    });
+    for entry in cached["files"].as_object_mut().unwrap().values_mut() {
+        entry["diagnostics"] = serde_json::json!([stale_issue]);
+    }
+    project.write(CACHE, &serde_json::to_string(&cached).unwrap());
+    assert!(
+        project
+            .lint(&["."])
+            .contains("stale private access or accessor warning")
+    );
+    cached["version"] = 12.into();
+    project.write(CACHE, &serde_json::to_string(&cached).unwrap());
+    assert_eq!(project.lint(&["."]), clean);
+}
+
+#[test]
 fn w9_cache_does_not_hide_the_new_default_declaration_order_rule() {
     let project = TempProject::new();
     project.write("gdguard.toml", "");

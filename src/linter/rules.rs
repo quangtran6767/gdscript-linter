@@ -11,6 +11,7 @@ pub mod function_argument_name;
 pub mod function_name;
 pub mod godot3_syntax;
 mod godot_classes;
+mod godot_collection_api;
 mod godot_virtuals;
 pub mod loop_variable_name;
 pub mod max_line_length;
@@ -301,6 +302,8 @@ pub const ALL_RULES: &[RuleDefinition] = &[
 ];
 
 pub const SEMANTIC_RULE_IDS: &[&str] = &[
+    "type-annotations",
+    "private-access",
     "unused-signal",
     "unknown-member-on-project-class",
     "unused-variable",

@@ -1,8 +1,10 @@
 //! Checks annotation presence, without inferring or inventing types.
 
 use super::Rule;
-use super::receiver_types::text;
+use super::godot_collection_api::{CollectionResult, ENGINE_BASES, ENGINE_SINGLETONS, METHODS};
+use super::receiver_types::{strip_parentheses, text};
 use crate::linter::diagnostic::{Diagnostic, FileContext, Severity, Span};
+use crate::semantic::SymbolKind;
 use tree_sitter::Node;
 
 pub const RULE_ID: &str = "type-annotations";
@@ -90,7 +92,9 @@ impl Rule for TypeAnnotationsRule {
                         }
                     }
                 }
-                "type" => check_container_types(node, context.source, diagnostics),
+                "type" if !engine_collection_annotation(node, context) => {
+                    check_container_types(node, context.source, diagnostics);
+                }
                 _ => {}
             }
             if cursor.goto_first_child() {
@@ -154,6 +158,162 @@ impl TypeAnnotationsRule {
                 diagnostics,
             );
         }
+    }
+}
+
+fn engine_collection_annotation(annotation: Node, context: &FileContext) -> bool {
+    let annotation_text = text(context.source, annotation);
+    let annotation_kind = match annotation_text {
+        "Array" => CollectionResult::Array,
+        "Dictionary" => CollectionResult::Dictionary,
+        _ if annotation_text
+            .bytes()
+            .filter(|byte| !byte.is_ascii_whitespace())
+            .eq(b"Array[Dictionary]".iter().copied()) =>
+        {
+            CollectionResult::DictionaryArray
+        }
+        _ => return false,
+    };
+    let Some(declaration) = annotation.parent() else {
+        return false;
+    };
+    if declaration.child_by_field_name("type") != Some(annotation) {
+        return false;
+    }
+    let Some(value) = declaration
+        .child_by_field_name("value")
+        .map(strip_parentheses)
+    else {
+        return false;
+    };
+    let result = engine_collection_result(value, context);
+    result == Some(annotation_kind)
+        || (result == Some(CollectionResult::Dynamic)
+            && matches!(
+                annotation_kind,
+                CollectionResult::Array | CollectionResult::Dictionary
+            ))
+}
+
+fn engine_collection_result(value: Node, context: &FileContext) -> Option<CollectionResult> {
+    let model = context.semantic?;
+    let source = context.source;
+    let first = value.named_child(0)?;
+    let scope = model.scope_at(value.start_byte());
+    // Use the receiver's lexical identity so user-defined methods (including
+    // locals shadowing a singleton) cannot inherit an engine exemption.
+    let lookup = |name| {
+        model
+            .lookup_at(scope, name, value.start_byte())
+            .and_then(|id| model.symbol(id))
+    };
+    let (mut owner, method, needs_static) = match value.kind() {
+        "call" if first.kind() == "identifier" => {
+            let method = text(source, first);
+            if lookup(method).is_some() {
+                return None;
+            }
+            match method {
+                // These GDScript functions are outside the extension API.
+                "range" => return Some(CollectionResult::Array),
+                "str_to_var" | "bytes_to_var" | "bytes_to_var_with_objects" => {
+                    return Some(CollectionResult::Dynamic);
+                }
+                _ => (native_base(value, source)?, method, false),
+            }
+        }
+        "attribute" => {
+            let mut cursor = value.walk();
+            let mut parts = value
+                .named_children(&mut cursor)
+                .filter(|child| child.kind() != "comment");
+            let receiver = strip_parentheses(parts.next()?);
+            let call = parts.next()?;
+            if call.kind() != "attribute_call" || parts.next().is_some() {
+                return None;
+            }
+            let method = text(source, call.named_child(0)?);
+            let name = text(source, receiver);
+            if name == "self" {
+                if lookup(method).is_some() {
+                    return None;
+                }
+                (native_base(value, source)?, method, false)
+            } else if receiver.kind() == "identifier" {
+                if let Some(symbol) = lookup(name) {
+                    if !matches!(
+                        symbol.kind,
+                        SymbolKind::Variable
+                            | SymbolKind::Parameter
+                            | SymbolKind::Constant
+                            | SymbolKind::LoopVariable
+                    ) {
+                        return None;
+                    }
+                    let declared = symbol.declared_type.as_deref()?.trim();
+                    let owner = match declared.split_once('[') {
+                        Some((base, _)) if base.trim_end() == "Array" => "Array",
+                        _ => declared,
+                    };
+                    (owner, method, false)
+                } else {
+                    (
+                        name,
+                        method,
+                        ENGINE_SINGLETONS.binary_search(&name).is_err(),
+                    )
+                }
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+
+    loop {
+        if let Ok(index) =
+            METHODS.binary_search_by_key(&(owner, method), |entry| (entry.0, entry.1))
+        {
+            let (_, _, static_method, result) = METHODS[index];
+            return (!needs_static || static_method).then_some(result);
+        }
+        let index = ENGINE_BASES
+            .binary_search_by_key(&owner, |entry| entry.0)
+            .ok()?;
+        owner = ENGINE_BASES[index].1;
+    }
+}
+
+fn native_base<'source>(mut node: Node, source: &'source str) -> Option<&'source str> {
+    loop {
+        let extends = match node.kind() {
+            "class_definition" => node.child_by_field_name("extends"),
+            "source" => {
+                let mut cursor = node.walk();
+                node.named_children(&mut cursor)
+                    .find_map(|child| match child.kind() {
+                        "class_name_statement" => child.child_by_field_name("extends"),
+                        "extends_statement" => Some(child),
+                        _ => None,
+                    })
+            }
+            _ => {
+                node = node.parent()?;
+                continue;
+            }
+        };
+        return match extends {
+            Some(extends) => {
+                let mut cursor = extends.walk();
+                let base = extends
+                    .named_children(&mut cursor)
+                    .find(|child| child.kind() == "type")?
+                    .named_child(0)?;
+                (base.kind() == "identifier").then(|| text(source, base))
+            }
+            None => Some("RefCounted"),
+        };
     }
 }
 

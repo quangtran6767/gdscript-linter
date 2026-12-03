@@ -29,7 +29,9 @@ use crate::linter::diagnostic::{Diagnostic, Edit, Fix, FixSafety, Severity, Span
 // Callback exemptions, UID autoload resolution and declaration spacing changed.
 // Private methods overriding project script methods now count as used.
 // External method calls and literal callback references now count as used.
-pub const CACHE_VERSION: u32 = 12;
+// Same-class private access and named property accessor references are valid.
+// Recognize Object._notification, Godot collection types and spaced class docs.
+pub const CACHE_VERSION: u32 = 14;
 
 /// The cache file, relative to the folder of `gdguard.toml`.
 pub const CACHE_PATH: &str = ".gdguard/cache/lint.json";

@@ -3521,7 +3521,9 @@ fn process_source_reorder(context: &mut FormatterContext, node: tree_sitter::Nod
                     }
                 } else if previous_is_double_spaced || current_needs_two_blank {
                     let count = if current_needs_two_blank {
-                        context.input.blank_lines_around_definitions
+                        context.input.blank_lines_around_definitions.max(u16::from(
+                            *previous_child == DeclarationKind::ClassDocstring,
+                        ))
                     } else {
                         2
                     };
@@ -3540,6 +3542,11 @@ fn process_source_reorder(context: &mut FormatterContext, node: tree_sitter::Nod
                         | DeclarationKind::ClassDocstring
                 ) {
                     context.render_elements.push(RenderElement::HardLine);
+                    if item.declaration_kind == DeclarationKind::ClassDocstring
+                        && item.has_blank_line_before
+                    {
+                        context.render_elements.push(RenderElement::BlankLine);
+                    }
                 } else {
                     context.render_elements.push(RenderElement::HardLine);
                     context.render_elements.push(RenderElement::BlankLine);

@@ -116,7 +116,12 @@ impl SemanticModel {
         self.lookup_at(scope, name, usize::MAX)
     }
 
-    fn lookup_at(&self, mut scope: ScopeId, name: &str, byte: usize) -> Option<SymbolId> {
+    pub(crate) fn lookup_at(
+        &self,
+        mut scope: ScopeId,
+        name: &str,
+        byte: usize,
+    ) -> Option<SymbolId> {
         let mut crossed_inner_class = false;
         loop {
             let current = self.scopes.get(scope.0 as usize)?;
